@@ -1,0 +1,18 @@
+{
+  "name": "깊이노트",
+  "short_name": "깊이노트",
+  "description": "2주에 한 편 기업 분쟁 분석 글쓰기 루틴 트래커",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FFF7F9",
+  "theme_color": "#C2416B",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
