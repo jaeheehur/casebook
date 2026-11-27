@@ -50,7 +50,7 @@
 <div class="shell">
   <header class="topbar between">
     <div class="row">
-      <strong class="brand">깊이노트</strong>
+      <strong class="brand">CASEBOOK</strong>
       {#if $appStore.message}
         <span class="muted status-text">{$appStore.message}</span>
       {/if}

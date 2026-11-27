@@ -1,6 +1,6 @@
 {
-  "name": "깊이노트",
-  "short_name": "깊이노트",
+  "name": "CASEBOOK",
+  "short_name": "CASEBOOK",
   "description": "2주에 한 편 기업 분쟁 분석 글쓰기 루틴 트래커",
   "start_url": "./",
   "scope": "./",
