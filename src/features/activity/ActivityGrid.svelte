@@ -1,46 +1,69 @@
 <script lang="ts">
-  import { getActivityGrid, getDayDetail } from '../../domain/activity';
-  import type { DeepnoteData } from '../../domain/types';
+  import { ACTIVITY_LEVEL_LABELS, getActivityGrid, getDayDetail } from '../../domain/activity';
+  import { formatKoreanDate, isWeekday } from '../../domain/date';
+  import type { RoutineStatus } from '../../domain/routine';
+  import { CHECKPOINTS } from '../../domain/rules';
+  import type { ActivityLevel, DeepnoteData } from '../../domain/types';
 
   let {
     data,
     today,
-    successCount,
+    routine,
   }: {
     data: DeepnoteData;
     today: string;
-    successCount: number;
+    routine: RoutineStatus;
   } = $props();
 
   const weekdayLabels = ['월', '화', '수', '목', '금', '토', '일'];
+  const levels: ActivityLevel[] = [0, 1, 2, 3, 4];
   let selectedDate = $state<string | null>(null);
 
   let weeks = $derived(getActivityGrid(today, data, 16));
   let detail = $derived(selectedDate ? getDayDetail(selectedDate, data) : null);
+
+  function stageTitle(id: string): string {
+    return CHECKPOINTS.find((cp) => cp.id === id)?.title ?? id;
+  }
 </script>
 
-<section class="card stack" aria-label="최근 16주 기록">
-  <div class="between">
-    <span class="muted">최근 16주</span>
-    <span class="cycle-score">이번 사이클 <strong>{successCount}/10</strong></span>
+<section class="card stack" aria-labelledby="streak-title">
+  <div class="streak">
+    <h3 id="streak-title">
+      {#if routine.streak > 0}
+        🌷 {routine.streak}일째 이어가는 중
+      {:else}
+        🌱 오늘 기록하면 1일째 시작!
+      {/if}
+    </h3>
+    <p class="muted">
+      {#if routine.streak > 0 && !routine.activeToday}
+        오늘도 하면 {routine.streak + 1}일째예요.
+      {/if}
+      이번 주 {routine.activeThisWeek}일 기록 · 주말엔 쉬어도 안 끊겨요
+    </p>
   </div>
 
   <div class="grid-wrap">
-    <div class="day-labels">
+    <div class="day-labels" aria-hidden="true">
       {#each weekdayLabels as label}
         <span>{label}</span>
       {/each}
     </div>
     <div class="weeks" style="--cols: {weeks.length}">
-      {#each weeks as week}
+      {#each weeks as week (week.monday)}
         <div class="week-col">
-          {#each week.days as day}
+          {#each week.days as day (day.date)}
             <button
               type="button"
               class="cell level-{day.level}"
               class:future={day.isFuture}
+              class:weekend={!isWeekday(day.date)}
+              class:today={day.date === today}
               class:selected={selectedDate === day.date}
-              aria-label="{day.date} 단계 {day.level}"
+              disabled={day.isFuture}
+              aria-label="{formatKoreanDate(day.date)}, {ACTIVITY_LEVEL_LABELS[day.level]}"
+              aria-pressed={selectedDate === day.date}
               onclick={() => (selectedDate = selectedDate === day.date ? null : day.date)}
             ></button>
           {/each}
@@ -49,75 +72,77 @@
     </div>
   </div>
 
+  <div class="legend muted" aria-hidden="true">
+    <span>적게</span>
+    {#each levels as lv}
+      <span class="cell level-{lv} legend-cell"></span>
+    {/each}
+    <span>많이</span>
+  </div>
+
   {#if detail}
     <div class="detail-box">
       <div class="between">
-        <strong>{detail.date}</strong>
-        <span class="muted">단계 {detail.level}</span>
+        <strong>{formatKoreanDate(detail.date)}</strong>
+        <span class="muted">{ACTIVITY_LEVEL_LABELS[detail.level]}</span>
       </div>
       {#if detail.checkinFirstLine}
-        <div class="detail-line">체크인: {detail.checkinFirstLine}</div>
+        <p class="detail-line">“{detail.checkinFirstLine}”</p>
       {/if}
-      <div class="muted">
-        질문 {detail.questionCount}건 · 읽은 자료 {detail.readSources.length}건
+      <p class="muted">
+        질문 {detail.questionCount}개 · 읽은 자료 {detail.readSources.length}개
         {#if detail.completedCheckpoints.length > 0}
-          · 체크포인트 {detail.completedCheckpoints.join(', ')}
+          · {detail.completedCheckpoints.map(stageTitle).join(', ')} 단계 끝냄
         {/if}
-      </div>
+      </p>
     </div>
+  {:else}
+    <p class="muted tap-hint">동그라미를 누르면 그날 한 일을 볼 수 있어요</p>
   {/if}
 </section>
 
 <style>
-  .cycle-score {
-    font-size: 0.9rem;
-  }
-
-  .cycle-score strong {
-    font-size: 1.25rem;
-    font-variant-numeric: tabular-nums;
+  .streak h3 {
+    font-size: 1.15rem;
   }
 
   .grid-wrap {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     align-items: flex-start;
     overflow-x: auto;
+    padding: 2px;
   }
 
   .day-labels {
     display: grid;
-    grid-template-rows: repeat(7, 14px);
-    gap: 4px;
-    font-size: 0.7rem;
+    grid-template-rows: repeat(7, 16px);
+    gap: 5px;
+    font-size: 0.68rem;
     color: var(--muted);
-    line-height: 14px;
+    line-height: 16px;
     flex-shrink: 0;
   }
 
   .weeks {
     display: grid;
-    grid-template-columns: repeat(var(--cols), 14px);
-    gap: 4px;
+    grid-template-columns: repeat(var(--cols), 16px);
+    gap: 5px;
   }
 
   .week-col {
     display: grid;
-    grid-template-rows: repeat(7, 14px);
-    gap: 4px;
+    grid-template-rows: repeat(7, 16px);
+    gap: 5px;
   }
 
   .cell {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     min-height: 0;
     padding: 0;
-    border-radius: 3px;
-    border: 1px solid transparent;
-    background: var(--level-0);
-  }
-
-  .cell.level-0 {
+    border-radius: 50%;
+    border: 1.5px solid transparent;
     background: var(--level-0);
   }
 
@@ -137,21 +162,52 @@
     background: var(--level-4);
   }
 
+  .cell.weekend.level-0 {
+    background: transparent;
+    border: 1.5px dashed var(--line);
+  }
+
   .cell.future {
-    opacity: 0.45;
+    background: transparent;
+    border: 1.5px solid var(--level-0);
+    opacity: 1;
+  }
+
+  .cell.today {
+    box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--accent);
   }
 
   .cell.selected {
-    border-color: var(--ink);
+    border-color: var(--accent-deep);
+  }
+
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+  }
+
+  .legend-cell {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
   }
 
   .detail-box {
-    border-top: 1px solid var(--line);
-    padding-top: 8px;
-    font-size: 0.875rem;
+    border-top: 1.5px dashed var(--line);
+    padding-top: 10px;
+    font-size: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
 
   .detail-line {
-    margin-top: 4px;
+    color: var(--ink);
+  }
+
+  .tap-hint {
+    font-size: 0.78rem;
   }
 </style>

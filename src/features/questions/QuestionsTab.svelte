@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatKoreanDate } from '../../domain/date';
   import type { DeepnoteData, Question } from '../../domain/types';
   import { appStore } from '../../storage/store';
 
@@ -12,10 +13,12 @@
   let sourceDraft = $state('');
 
   const statusLabels: Record<Question['status'], string> = {
-    open: '열림',
-    answered: '답 찾음',
-    used: '글에 씀',
+    open: '아직 몰라요',
+    answered: '답 찾았어요',
+    used: '글에 썼어요',
   };
+
+  let cycleTitles = $derived(new Map(data.cycles.map((c) => [c.id, c.title])));
 
   let visibleQuestions = $derived(
     data.questions.filter((q) => (filterStatus === 'all' ? true : q.status === filterStatus)),
@@ -25,7 +28,7 @@
     e.preventDefault();
     if (!newQuestion.trim()) return;
     const text = newQuestion.trim();
-    const cycleId = activeCycle?.id ?? 'C01';
+    const cycleId = activeCycle?.id ?? '';
     appStore.updateData((draft) => {
       draft.questions.unshift({
         id: `q_${Date.now()}`,
@@ -77,10 +80,10 @@
     <input
       type="text"
       bind:value={newQuestion}
-      placeholder="? 새 질문 한 줄 추가"
+      placeholder="궁금한 점을 한 줄로 적어 보세요"
       aria-label="새 질문"
     />
-    <button type="submit" class="primary" disabled={!newQuestion.trim()}>추가</button>
+    <button type="submit" class="primary" disabled={!newQuestion.trim()}>적기</button>
   </form>
 
   <div class="row filter-row">
@@ -105,15 +108,19 @@
   </div>
 
   {#if visibleQuestions.length === 0}
-    <p class="muted">해당 상태의 질문이 없습니다.</p>
+    <p class="muted empty">
+      {data.questions.length === 0
+        ? '아직 질문이 없어요. 자료를 읽다가 궁금한 게 생기면 적어 두세요.'
+        : '여기에 해당하는 질문은 없어요.'}
+    </p>
   {:else}
     <div class="stack">
       {#each visibleQuestions as q (q.id)}
         <article class="card stack">
           <div class="between">
-            <span class="muted">{q.cycleId} · {q.createdAt}</span>
+            <span class="muted">{cycleTitles.get(q.cycleId) ?? '주제 없음'} · {formatKoreanDate(q.createdAt)}</span>
             <button type="button" class="small-btn" onclick={() => startEdit(q)}>
-              {editingId === q.id ? '닫기' : '답·출처'}
+              {editingId === q.id ? '닫기' : q.answer ? '답 고치기' : '답 적기'}
             </button>
           </div>
 
@@ -121,8 +128,8 @@
 
           {#if q.answer || q.source}
             <div class="answer-box">
-              {#if q.answer}<div>답: {q.answer}</div>{/if}
-              {#if q.source}<div class="muted">출처: {q.source}</div>{/if}
+              {#if q.answer}<div>💡 {q.answer}</div>{/if}
+              {#if q.source}<div class="muted">어디서: {q.source}</div>{/if}
             </div>
           {/if}
 
@@ -141,10 +148,10 @@
 
           {#if editingId === q.id}
             <div class="stack edit-box">
-              <input type="text" bind:value={answerDraft} placeholder="한 줄 답" />
-              <input type="text" bind:value={sourceDraft} placeholder="출처 (문서, 링크 등)" />
+              <input type="text" bind:value={answerDraft} placeholder="알아낸 답 한 줄" />
+              <input type="text" bind:value={sourceDraft} placeholder="어디서 알았는지 (문서 이름, 링크 등)" />
               <button type="button" class="primary" onclick={() => saveAnswer(q.id)}>
-                저장
+                답 저장
               </button>
             </div>
           {/if}
@@ -165,8 +172,14 @@
   }
 
   .small-btn {
-    padding: 3px 8px;
+    padding: 3px 12px;
+    min-height: 32px;
     font-size: 0.8rem;
+  }
+
+  .empty {
+    text-align: center;
+    padding: 24px 0;
   }
 
   .q-text {
@@ -174,13 +187,14 @@
   }
 
   .answer-box {
-    border-left: 2px solid var(--line);
-    padding-left: 10px;
+    background: var(--pink-50);
+    border-radius: 14px;
+    padding: 8px 12px;
     font-size: 0.9rem;
   }
 
   .edit-box {
-    border-top: 1px solid var(--line);
+    border-top: 1.5px dashed var(--line);
     padding-top: 10px;
   }
 </style>

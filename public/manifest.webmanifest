@@ -1,12 +1,12 @@
 {
-  "name": "CASEBOOK",
-  "short_name": "CASEBOOK",
-  "description": "2주에 한 편 기업 분쟁 분석 글쓰기 루틴 트래커",
+  "name": "casebook",
+  "short_name": "casebook",
+  "description": "2주에 글 한 편, 매일 조금씩 쌓는 기업 분쟁 노트",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#FFF7F9",
-  "theme_color": "#C2416B",
+  "background_color": "#FFF4F8",
+  "theme_color": "#FFF4F8",
   "icons": [
     {
       "src": "./icon.svg",

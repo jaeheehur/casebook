@@ -1,14 +1,15 @@
-import { CHECKPOINTS } from './rules';
-import { addDays, diffDays, isWeekday } from './date';
-import type { Checkin, CheckpointId, Cycle, Source } from './types';
+import { CHECKPOINTS, checkpointDayLabel } from './rules';
+import { addDays, diffDays, getMondayOfWeek, isWeekday } from './date';
+import type { Checkin, CheckpointId, Cycle, DeepnoteData, Source } from './types';
 
 export type CheckpointStatus = {
   id: CheckpointId;
   weekday: string;
+  dayLabel: string;
   title: string;
+  emoji: string;
   date: string;
   daysLeft: number;
-  copyText: string;
   tasks: { key: string; label: string; done: boolean }[];
   allDone: boolean;
 };
@@ -30,21 +31,22 @@ export function getCheckpointStatuses(cycle: Cycle, today: string): CheckpointSt
   const dates = getCheckpointDates(cycle.startDate);
   return CHECKPOINTS.map((cp) => {
     const date = dates[cp.id];
-    const tasks = cp.tasks.map((label) => {
-      const key = checkpointTaskKey(cp.id, label);
+    const tasks = cp.tasks.map((task) => {
+      const key = checkpointTaskKey(cp.id, task.id);
       return {
         key,
-        label,
+        label: task.label,
         done: Boolean(cycle.checks[key]),
       };
     });
     return {
       id: cp.id,
       weekday: cp.weekday,
+      dayLabel: checkpointDayLabel(cp),
       title: cp.title,
+      emoji: cp.emoji,
       date,
       daysLeft: diffDays(today, date),
-      copyText: cp.copyText,
       tasks,
       allDone: tasks.every((t) => t.done),
     };
@@ -55,43 +57,11 @@ export function getNextCheckpoint(cycle: Cycle, today: string): CheckpointStatus
   const statuses = getCheckpointStatuses(cycle, today);
   if (statuses.length === 0) return null;
 
-  // Prefer the first checkpoint whose date is today or in the future.
-  // If today is past D14, return D14.
-  const upcoming = statuses.find((s) => s.date >= today);
-  return upcoming ?? statuses[statuses.length - 1];
-}
-
-export function getNextDeadline(cycle: Cycle, today: string): { label: string; daysLeft: number } | null {
-  if (!cycle.startDate) return null;
-  const dates = getCheckpointDates(cycle.startDate);
-  const toDraft = diffDays(today, dates.D7);
-  if (toDraft >= 0) {
-    return { label: '초안까지', daysLeft: toDraft };
-  }
-  const toFinish = diffDays(today, dates.D14);
-  return { label: '완성까지', daysLeft: toFinish };
-}
-
-export function countSuccessfulDays(cycle: Cycle, checkins: Checkin[]): number {
-  if (!cycle.startDate) return 0;
-  const checkinDates = new Set(
-    checkins.filter((c) => c.lines.trim().length > 0).map((c) => c.date),
-  );
-  let count = 0;
-  for (let offset = 0; offset < 14; offset++) {
-    const d = addDays(cycle.startDate, offset);
-    if (isWeekday(d) && checkinDates.has(d)) {
-      count++;
-    }
-  }
-  return count;
-}
-
-export function didMissYesterday(today: string, checkins: Checkin[], startDate?: string): boolean {
-  const yesterday = addDays(today, -1);
-  if (startDate && yesterday < startDate) return false;
-  if (!isWeekday(yesterday)) return false;
-  return !checkins.some((c) => c.date === yesterday && c.lines.trim().length > 0);
+  // An unfinished past checkpoint comes first so a missed deadline can't silently slip by.
+  // Otherwise the first upcoming one not finished early (today's stays so its finished state shows); past D14, return D14.
+  const overdue = statuses.find((s) => s.date < today && !s.allDone);
+  const upcoming = statuses.find((s) => s.date > today ? !s.allDone : s.date === today);
+  return overdue ?? upcoming ?? statuses[statuses.length - 1];
 }
 
 export function getLatestNextAction(checkins: Checkin[], today: string): string | undefined {
@@ -106,4 +76,22 @@ export function hasReadPrimarySource(cycleId: string, sources: Source[]): string
     .filter((s) => s.cycleId === cycleId && s.kind === 'primary' && s.readAt)
     .sort((a, b) => (a.readAt ?? '').localeCompare(b.readAt ?? ''));
   return readPrimary[0]?.readAt;
+}
+
+/** A topic starts on a Monday: this week's if today is a weekday, otherwise next week's. */
+export function getStartMonday(today: string): string {
+  const monday = getMondayOfWeek(today);
+  return isWeekday(today) ? monday : addDays(monday, 7);
+}
+
+/** Makes `cycleId` the only active topic. Mutates and returns `draft` (for appStore.updateData). */
+export function startCycle(draft: DeepnoteData, cycleId: string, today: string): DeepnoteData {
+  for (const c of draft.cycles) {
+    if (c.status === 'active') c.status = 'backlog';
+    if (c.id === cycleId) {
+      c.status = 'active';
+      if (!c.startDate) c.startDate = getStartMonday(today);
+    }
+  }
+  return draft;
 }

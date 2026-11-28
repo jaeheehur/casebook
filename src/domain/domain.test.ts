@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import {
-  countSuccessfulDays,
-  didMissYesterday,
-  getCheckpointDates,
-  getNextCheckpoint,
-  getNextDeadline,
-} from './cycle';
+import { getCheckpointDates, getNextCheckpoint } from './cycle';
 import { getActivityGrid, getActivityLevel } from './activity';
+import { getRoutineStatus } from './routine';
+import { upsertCheckin } from './checkin';
+import { startCycle } from './cycle';
 import type { Cycle, DeepnoteData } from './types';
 
 function makeCycle(overrides: Partial<Cycle> = {}): Cycle {
@@ -51,18 +48,29 @@ describe('checkpoint dates', () => {
 });
 
 describe('getNextCheckpoint', () => {
-  it('returns D1 on start day and D4 after D1 passes', () => {
-    const cycle = makeCycle();
+  it('returns D1 on start day and D4 after a finished D1 passes', () => {
+    const cycle = makeCycle({ checks: { 'D1.자료 훑기': '2026-11-30', 'D1.사건 3줄 요약': '2026-11-30' } });
     expect(getNextCheckpoint(cycle, '2026-11-30')?.id).toBe('D1');
     expect(getNextCheckpoint(cycle, '2026-12-01')?.id).toBe('D4');
     expect(getNextCheckpoint(cycle, '2026-12-03')?.id).toBe('D4');
-    expect(getNextCheckpoint(cycle, '2026-12-06')?.id).toBe('D7');
-    expect(getNextCheckpoint(cycle, '2026-12-15')?.id).toBe('D14');
   });
 
-  it('keeps D4 active on D4 even when all tasks are checked so copy button remains', () => {
+  it('skips a checkpoint finished ahead of its date', () => {
+    const cycle = makeCycle({ checks: { 'D1.자료 훑기': '2026-11-28', 'D1.사건 3줄 요약': '2026-11-28' } });
+    expect(getNextCheckpoint(cycle, '2026-11-29')?.id).toBe('D4');
+  });
+
+  it('keeps an unfinished past checkpoint first, with negative daysLeft', () => {
+    const next = getNextCheckpoint(makeCycle(), '2026-12-02');
+    expect(next?.id).toBe('D1');
+    expect(next?.daysLeft).toBe(-2);
+  });
+
+  it('keeps D4 active on D4 even when all tasks are checked so the finished state shows', () => {
     const cycle = makeCycle({
       checks: {
+        'D1.자료 훑기': '2026-11-30',
+        'D1.사건 3줄 요약': '2026-11-30',
         'D4.타임라인': '2026-12-03',
         'D4.두 기업의 상황': '2026-12-03',
         'D4.쟁점': '2026-12-03',
@@ -74,38 +82,31 @@ describe('getNextCheckpoint', () => {
     expect(next?.allDone).toBe(true);
   });
 
-  it('computes next deadline for D7 draft and D14 completion', () => {
-    const cycle = makeCycle();
-    expect(getNextDeadline(cycle, '2026-12-03')).toEqual({ label: '초안까지', daysLeft: 3 });
-    expect(getNextDeadline(cycle, '2026-12-08')).toEqual({ label: '완성까지', daysLeft: 5 });
-  });
 });
 
-describe('countSuccessfulDays', () => {
-  it('counts only weekdays in the 14-day cycle that have a non-empty checkin', () => {
-    const cycle = makeCycle({ startDate: '2026-11-30' });
-    const checkins = [
-      { date: '2026-11-30', cycleId: 'C01', lines: '월요일 기록' },
-      { date: '2026-12-01', cycleId: 'C01', lines: '화요일 기록' },
-      { date: '2026-12-05', cycleId: 'C01', lines: '토요일 기록 (주말 제외)' },
-      { date: '2026-12-06', cycleId: 'C01', lines: '일요일 기록 (주말 제외)' },
-      { date: '2026-12-07', cycleId: 'C01', lines: '   ' }, // empty
-    ];
-    expect(countSuccessfulDays(cycle, checkins)).toBe(2);
-  });
-});
+describe('getRoutineStatus', () => {
+  const day = (date: string) => ({ date, cycleId: 'C01', lines: '기록' });
 
-describe('didMissYesterday', () => {
-  it('returns false before cycle start and on Monday (yesterday is Sunday)', () => {
-    expect(didMissYesterday('2026-11-30', [], '2026-11-30')).toBe(false);
-    expect(didMissYesterday('2026-12-07', [], '2026-11-30')).toBe(false);
+  it('counts any activity and lets an empty weekend pass without breaking the streak', () => {
+    // Thu 12-03, Fri 12-04, (empty weekend), Mon 12-07 question
+    const data = makeData({
+      checkins: [day('2026-12-03'), day('2026-12-04')],
+      questions: [{ id: 'q', cycleId: 'C01', text: '?', status: 'open', createdAt: '2026-12-07' }],
+    });
+    expect(getRoutineStatus('2026-12-07', data)).toMatchObject({ streak: 3, activeToday: true });
+    // Today not yet recorded: streak is still alive.
+    expect(getRoutineStatus('2026-12-08', data)).toMatchObject({ streak: 3, activeToday: false, missedYesterday: false });
   });
 
-  it('returns true on Tuesday if Monday had no checkin, and false if it did', () => {
-    expect(didMissYesterday('2026-12-01', [], '2026-11-30')).toBe(true);
-    expect(
-      didMissYesterday('2026-12-01', [{ date: '2026-11-30', cycleId: 'C01', lines: '했다' }], '2026-11-30'),
-    ).toBe(false);
+  it('breaks on an empty weekday and flags it the next day', () => {
+    const data = makeData({ checkins: [day('2026-11-30')] });
+    expect(getRoutineStatus('2026-12-02', data)).toMatchObject({ streak: 0, missedYesterday: true });
+  });
+
+  it('counts weekend activity and reports this week', () => {
+    const data = makeData({ checkins: [day('2026-11-28'), day('2026-11-30')] });
+    expect(getRoutineStatus('2026-11-30', data)).toMatchObject({ streak: 2, activeThisWeek: 1 });
+    expect(getRoutineStatus('2026-11-30', makeData())).toMatchObject({ streak: 0, missedYesterday: false });
   });
 });
 
@@ -168,5 +169,40 @@ describe('getActivityGrid', () => {
 
     const grid20 = getActivityGrid('2027-05-01', makeData(), 16);
     expect(grid20).toHaveLength(16);
+  });
+
+  it('extends back to the earliest activity before the routine start', () => {
+    const data = makeData({
+      checkins: [{ date: '2026-11-28', cycleId: 'C01', lines: '메모' }],
+    });
+    const grid = getActivityGrid('2026-11-29', data);
+    expect(grid).toHaveLength(1);
+    expect(grid[0].monday).toBe('2026-11-23');
+    const sat = grid[0].days.find((d) => d.date === '2026-11-28');
+    expect(sat?.level).toBe(2);
+    expect(grid[0].days.find((d) => d.date === '2026-11-29')?.isFuture).toBe(false);
+  });
+});
+
+describe('upsertCheckin', () => {
+  it('creates a checkin when timer minutes arrive before any memo', () => {
+    const data = upsertCheckin(makeData(), '2026-11-30', 'C01', (c) => {
+      c.minutes = 30;
+    });
+    expect(data.checkins).toEqual([{ date: '2026-11-30', cycleId: 'C01', lines: '', minutes: 30 }]);
+    upsertCheckin(data, '2026-11-30', 'C01', (c) => {
+      c.lines = '메모';
+    });
+    expect(data.checkins).toHaveLength(1);
+    expect(data.checkins[0]).toMatchObject({ lines: '메모', minutes: 30 });
+  });
+});
+
+describe('startCycle', () => {
+  it('starts on this Monday on weekdays and next Monday on weekends', () => {
+    const wed = startCycle(makeData({ cycles: [makeCycle({ status: 'backlog', startDate: undefined })] }), 'C01', '2026-12-02');
+    expect(wed.cycles[0]).toMatchObject({ status: 'active', startDate: '2026-11-30' });
+    const sun = startCycle(makeData({ cycles: [makeCycle({ status: 'backlog', startDate: undefined })] }), 'C01', '2026-11-29');
+    expect(sun.cycles[0].startDate).toBe('2026-11-30');
   });
 });

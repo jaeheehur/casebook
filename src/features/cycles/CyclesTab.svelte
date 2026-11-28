@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { formatShortDate, getMondayOfWeek } from '../../domain/date';
-  import { getCheckpointStatuses } from '../../domain/cycle';
+  import { formatShortDate } from '../../domain/date';
+  import { getCheckpointStatuses, startCycle } from '../../domain/cycle';
   import {
     ANALYSIS_STEPS,
     DEFENSE_TYPES,
@@ -174,16 +174,8 @@
   }
 
   function activateCycle(cycleId: string) {
-    appStore.updateData((draft) => {
-      for (const c of draft.cycles) {
-        if (c.status === 'active') c.status = 'backlog';
-        if (c.id === cycleId) {
-          c.status = 'active';
-          if (!c.startDate) c.startDate = getMondayOfWeek(today);
-        }
-      }
-      return draft;
-    });
+    if (activeCycle && !confirm(`지금 쓰고 있는 ‘${activeCycle.title}’를 잠시 멈추고 이 주제를 시작할까요? 지금까지 기록은 그대로 남아요.`)) return;
+    appStore.updateData((draft) => startCycle(draft, cycleId, today));
   }
 
   function addBacklog(e: Event) {
@@ -216,30 +208,32 @@
     <section class="card stack">
       <div class="between">
         <div>
-          <strong>{activeCycle.id}</strong> {activeCycle.title}
-          <span class="muted">· {activeCycle.industry}</span>
+          <span class="muted">지금 쓰는 주제</span>
+          <h2>{activeCycle.title}</h2>
+          <span class="muted">{activeCycle.industry}</span>
         </div>
         {#if activeCycle.visibility === 'private'}
-          <span class="badge-private" title="비공개 주제">🔒 비공개</span>
+          <span class="badge-private" title="글로 올리지 않는 주제">🔒 나만 보기</span>
         {/if}
       </div>
 
       <div>
-        <div class="section-label">체크포인트 5개</div>
+        <div class="section-label">2주 일정</div>
         <div class="cp-list">
-          {#each checkpoints as cp}
+          {#each checkpoints as cp (cp.id)}
             <div class="cp-row between">
               <span>
-                <strong>{cp.id}</strong> ({formatShortDate(cp.date)} {cp.weekday}) · {cp.title}
+                {cp.emoji} <strong>{cp.title}</strong>
+                <span class="muted">{cp.dayLabel} · {formatShortDate(cp.date)} ({cp.weekday})</span>
               </span>
-              <span class="muted">{cp.allDone ? '완료' : `${cp.tasks.filter((t) => t.done).length}/${cp.tasks.length}`}</span>
+              <span class="muted">{cp.allDone ? '끝! ✓' : `${cp.tasks.filter((t) => t.done).length}/${cp.tasks.length}개 함`}</span>
             </div>
           {/each}
         </div>
       </div>
 
       <div>
-        <div class="section-label">분석 6단계</div>
+        <div class="section-label">글 목차 6개 (쓴 것에 체크)</div>
         <div class="check-grid">
           {#each ANALYSIS_STEPS as step}
             <label class="check-item">
@@ -255,7 +249,7 @@
       </div>
 
       <div>
-        <div class="section-label">깊이 체크리스트</div>
+        <div class="section-label">글이 충분히 깊은지 점검</div>
         <div class="stack-sm">
           {#each DEPTH_CHECKLIST as item}
             <label class="check-item">
@@ -271,7 +265,8 @@
       </div>
 
       <div>
-        <div class="section-label">공격 동기 (주된 동기에 ★)</div>
+        <div class="section-label">소송을 건 쪽이 노린 것</div>
+        <p class="muted hint">해당하는 걸 모두 고르고, 가장 큰 이유는 ☆를 눌러 ★로 바꿔요.</p>
         <div class="chip-wrap">
           {#each MOTIVE_TYPES as mType}
             {@const chosen = activeCycle.motives.find((m) => m.type === mType)}
@@ -288,7 +283,7 @@
                 <button
                   type="button"
                   class="star-btn"
-                  aria-label="{mType} 주된 동기 지정"
+                  aria-label="{mType}를 가장 큰 이유로 정하기"
                   onclick={() => setPrimaryMotive(mType)}
                 >
                   {chosen.primary ? '★' : '☆'}
@@ -300,7 +295,7 @@
       </div>
 
       <div>
-        <div class="section-label">수성 전략</div>
+        <div class="section-label">소송을 당한 쪽은 어떻게 막았나</div>
         <div class="chip-wrap">
           {#each DEFENSE_TYPES as dType}
             <button
@@ -317,17 +312,17 @@
 
       <div class="stack-sm">
         <label class="stack-xs">
-          <span class="muted">노트 경로</span>
+          <span class="muted">내 노트 파일 위치</span>
           <input
             type="text"
             value={activeCycle.notePath ?? ''}
             onchange={(e) => updateCycleMeta('notePath', e.currentTarget.value)}
-            placeholder="C01-주제/노트.md"
+            placeholder="예: 고쿠사이-유진테크/노트.md"
           />
         </label>
         <label class="stack-xs">
           <span class="muted">
-            발행 링크 {activeCycle.visibility === 'private' ? '(비공개 주제는 발행 불가)' : ''}
+            올린 글 주소 {activeCycle.visibility === 'private' ? '(나만 보는 주제라 올리지 않아요)' : ''}
           </span>
           <input
             type="url"
@@ -341,7 +336,7 @@
     </section>
 
     <section class="card stack">
-      <div class="section-label">어디서 찾나 바로가기</div>
+      <div class="section-label">자료 찾는 곳</div>
       <div class="chip-wrap">
         {#each RESOURCE_SHORTCUTS as sc}
           <a class="shortcut-link" href={sc.url} target="_blank" rel="noopener noreferrer">
@@ -350,7 +345,10 @@
         {/each}
       </div>
 
-      <div class="section-label">자료 목록 ({cycleSources.length})</div>
+      <div class="section-label">모은 자료 {cycleSources.length}개</div>
+      {#if cycleSources.length === 0}
+        <p class="muted hint">아직 모은 자료가 없어요. 아래에서 기사나 원문 자료를 추가해 보세요.</p>
+      {/if}
       <div class="stack-sm">
         {#each cycleSources as src (src.id)}
           <div class="source-item">
@@ -361,14 +359,14 @@
                   checked={Boolean(src.readAt)}
                   onchange={() => toggleSourceRead(src.id)}
                 />
-                <span class="kind-tag">{src.kind === 'primary' ? '1차' : '보도'}</span>
+                <span class="kind-tag">{src.kind === 'primary' ? '원문' : '기사'}</span>
                 {#if src.url}
                   <a href={src.url} target="_blank" rel="noopener noreferrer">{src.title}</a>
                 {:else}
                   <span>{src.title}</span>
                 {/if}
               </label>
-              <span class="muted">{src.readAt ? '읽음' : '읽을 것'}</span>
+              <span class="muted">{src.readAt ? '읽었어요' : '안 읽음'}</span>
             </div>
 
             {#if src.readAt}
@@ -378,10 +376,10 @@
                   value={takeawayDrafts[src.id] ?? src.takeaway ?? ''}
                   oninput={(e) => (takeawayDrafts[src.id] = e.currentTarget.value)}
                   onblur={() => saveTakeaway(src.id)}
-                  placeholder="남은 것 한 줄"
+                  placeholder="읽고 기억할 점 한 줄"
                 />
                 <button type="button" class="small-btn" onclick={() => sendTakeawayToQuestion(src)}>
-                  질문으로
+                  질문에 추가
                 </button>
               </div>
             {/if}
@@ -392,29 +390,29 @@
       <form class="stack-xs add-source" onsubmit={addSource}>
         <div class="row">
           <select bind:value={srcKind} aria-label="자료 종류" style="width: auto">
-            <option value="primary">1차</option>
-            <option value="press">보도</option>
+            <option value="primary">원문</option>
+            <option value="press">기사</option>
           </select>
           <input type="text" bind:value={srcTitle} placeholder="자료 제목" />
         </div>
         <div class="row">
-          <input type="url" bind:value={srcUrl} placeholder="링크 (선택)" />
-          <button type="submit" disabled={!srcTitle.trim()}>추가</button>
+          <input type="url" bind:value={srcUrl} placeholder="링크 (없어도 돼요)" />
+          <button type="submit" disabled={!srcTitle.trim()}>자료 추가</button>
         </div>
       </form>
     </section>
   {/if}
 
   <section class="card stack">
-    <div class="section-label">백로그</div>
+    <div class="section-label">주제 목록</div>
     <div class="stack-sm">
       {#each sortedCycles as cy, i (cy.id)}
         <div class="backlog-row between">
           <div class="backlog-info">
-            <strong>{cy.id}</strong> {cy.title}
-            <span class="muted">· {cy.industry} · {cy.status === 'active' ? '진행 중' : cy.status === 'done' ? '완료' : '대기'}</span>
+            <strong>{cy.title}</strong>
+            <span class="muted">{cy.industry} · {cy.status === 'active' ? '지금 쓰는 중 ✍️' : cy.status === 'done' ? '다 썼어요' : '다음에 쓸 주제'}</span>
             {#if cy.visibility === 'private'}
-              <span class="badge-private">🔒 비공개</span>
+              <span class="badge-private">🔒 나만 보기</span>
             {/if}
           </div>
           <div class="row">
@@ -424,7 +422,7 @@
                 class="small-btn"
                 onclick={() => activateCycle(cy.id)}
               >
-                시작
+                이 주제 시작
               </button>
             {/if}
             <button
@@ -452,8 +450,8 @@
 
     <form class="stack-xs add-source" onsubmit={addBacklog}>
       <div class="row">
-        <input type="text" bind:value={newTitle} placeholder="새 주제 제목" />
-        <input type="text" bind:value={newIndustry} placeholder="업계" style="max-width: 110px" />
+        <input type="text" bind:value={newTitle} placeholder="새 주제 (예: A사 vs B사 특허 소송)" />
+        <input type="text" bind:value={newIndustry} placeholder="분야" style="max-width: 110px" />
       </div>
       <div class="between">
         <label class="check-item">
@@ -462,7 +460,7 @@
             checked={newVisibility === 'private'}
             onchange={(e) => (newVisibility = e.currentTarget.checked ? 'private' : 'public')}
           />
-          <span class="muted">비공개 주제 (발행 불가)</span>
+          <span class="muted">나만 보기 (글로 올리지 않을 주제)</span>
         </label>
         <button type="submit" disabled={!newTitle.trim()}>주제 추가</button>
       </div>
@@ -472,10 +470,19 @@
 
 <style>
   .section-label {
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--muted);
+    font-family: var(--font-cute);
+    font-size: 1.02rem;
+    color: var(--ink);
     margin-bottom: 6px;
+  }
+
+  h2 {
+    font-size: 1.25rem;
+  }
+
+  .hint {
+    margin: -2px 0 8px;
+    font-size: 0.8rem;
   }
 
   .cp-list,
@@ -494,7 +501,7 @@
   .cp-row {
     font-size: 0.9rem;
     padding: 4px 0;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1.5px dashed var(--line);
   }
 
   .check-grid {
@@ -539,16 +546,17 @@
 
   .shortcut-link {
     display: inline-block;
-    padding: 5px 10px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
+    padding: 6px 12px;
+    border: 1.5px solid var(--line);
+    border-radius: 999px;
+    background: var(--pink-50);
     text-decoration: none;
     font-size: 0.85rem;
   }
 
   .source-item {
     padding: 8px 0;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1.5px dashed var(--line);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -556,9 +564,10 @@
 
   .kind-tag {
     font-size: 0.75rem;
-    padding: 1px 6px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
+    padding: 1px 8px;
+    background: var(--pink-100);
+    color: var(--accent-deep);
+    border-radius: 999px;
     flex-shrink: 0;
   }
 
@@ -567,7 +576,7 @@
   }
 
   .add-source {
-    border-top: 1px solid var(--line);
+    border-top: 1.5px dashed var(--line);
     padding-top: 10px;
   }
 
@@ -580,7 +589,7 @@
 
   .backlog-row {
     padding: 6px 0;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1.5px dashed var(--line);
     align-items: flex-start;
   }
 

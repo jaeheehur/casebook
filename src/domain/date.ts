@@ -50,3 +50,11 @@ export function formatShortDate(dateStr: string): string {
   const [, m, d] = dateStr.split('-').map(Number);
   return `${m}/${d}`;
 }
+
+const WEEKDAY_NAMES = ['월', '화', '수', '목', '금', '토', '일'];
+
+/** '2026-11-28' -> '11월 28일 (토)' */
+export function formatKoreanDate(dateStr: string): string {
+  const [, m, d] = dateStr.split('-').map(Number);
+  return `${m}월 ${d}일 (${WEEKDAY_NAMES[getWeekdayIndex(dateStr)]})`;
+}

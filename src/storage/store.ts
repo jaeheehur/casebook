@@ -73,12 +73,12 @@ async function flushRemoteSave(): Promise<void> {
     innerStore.update((s) => ({
       ...s,
       status: 'offline',
-      message: '오프라인 상태입니다. 연결되면 저장합니다.',
+      message: '인터넷이 끊겼어요. 다시 연결되면 저장할게요.',
     }));
     return;
   }
 
-  innerStore.update((s) => ({ ...s, status: 'saving', message: '저장 중...' }));
+  innerStore.update((s) => ({ ...s, status: 'saving', message: '저장하는 중…' }));
   try {
     const res = await writeRemoteData(config, data, sha);
     innerStore.update((s) => {
@@ -87,7 +87,7 @@ async function flushRemoteSave(): Promise<void> {
         sha: res.sha,
         dirty: false,
         status: 'saved',
-        message: '저장됨',
+        message: '저장했어요',
       };
       persistCache(next);
       return next;
@@ -97,10 +97,10 @@ async function flushRemoteSave(): Promise<void> {
       innerStore.update((s) => ({
         ...s,
         status: 'conflict',
-        message: '다른 기기에서 바뀜, 새로고침',
+        message: '다른 기기에서 바뀐 내용이 있어요',
       }));
     } else {
-      const msg = err instanceof Error ? err.message : '저장 실패';
+      const msg = err instanceof Error ? err.message : '저장하지 못했어요. 잠시 후 다시 시도할게요.';
       innerStore.update((s) => ({
         ...s,
         status: 'error',
@@ -120,7 +120,7 @@ export const appStore = {
       config,
       localMode: false,
       status: 'loading',
-      message: '데이터 불러오는 중...',
+      message: '불러오는 중…',
     }));
     try {
       const { data, sha } = await readRemoteData(config);
@@ -131,14 +131,14 @@ export const appStore = {
           sha,
           dirty: false,
           status: 'saved',
-          message: '불러옴',
+          message: '불러왔어요',
         };
         persistCache(next);
         return next;
       });
       return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '연결 실패';
+      const msg = err instanceof Error ? err.message : '연결하지 못했어요';
       innerStore.update((s) => ({
         ...s,
         status: 'error',
@@ -157,7 +157,7 @@ export const appStore = {
         localMode: true,
         data: seed ?? s.data,
         status: 'local-only',
-        message: '로컬 캐시 모드',
+        message: '이 기기에만 저장하고 있어요',
       };
       persistCache(next);
       return next;
@@ -182,7 +182,7 @@ export const appStore = {
   async refresh(): Promise<void> {
     const { config } = currentState;
     if (!config) return;
-    innerStore.update((s) => ({ ...s, status: 'loading', message: '새로고침 중...' }));
+    innerStore.update((s) => ({ ...s, status: 'loading', message: '새로고침하는 중…' }));
     try {
       const { data, sha } = await readRemoteData(config);
       innerStore.update((s) => {
@@ -192,13 +192,13 @@ export const appStore = {
           sha,
           dirty: false,
           status: 'saved',
-          message: '최신 데이터 반영됨',
+          message: '최신 내용으로 바꿨어요',
         };
         persistCache(next);
         return next;
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '새로고침 실패';
+      const msg = err instanceof Error ? err.message : '새로고침하지 못했어요';
       innerStore.update((s) => ({ ...s, status: 'error', message: msg }));
     }
   },

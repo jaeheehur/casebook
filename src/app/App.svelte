@@ -3,6 +3,7 @@
   import { appStore } from '../storage/store';
   import TodayTab from '../features/today/TodayTab.svelte';
   import QuestionsTab from '../features/questions/QuestionsTab.svelte';
+  import QuickQuestion from '../features/questions/QuickQuestion.svelte';
   import CyclesTab from '../features/cycles/CyclesTab.svelte';
 
   type TabId = 'today' | 'questions' | 'cycles';
@@ -16,9 +17,10 @@
   let activeTab = $state<TabId>(typeof window !== 'undefined' ? parseHash() : 'today');
   let today = $state(getLocalToday());
 
-  let repoInput = $state('owner/casebook-data');
+  let repoInput = $state($appStore.config?.repo ?? '');
   let tokenInput = $state('');
   let showSettings = $state(false);
+  let isSetup = $derived(!$appStore.config && !$appStore.localMode);
 
   $effect(() => {
     const onHashChange = () => {
@@ -26,6 +28,20 @@
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
+  });
+
+  $effect(() => {
+    // Roll the date over at midnight or when the app comes back from the background.
+    const sync = () => {
+      const d = getLocalToday();
+      if (d !== today) today = d;
+    };
+    const id = setInterval(sync, 60_000);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', sync);
+    };
   });
 
   async function handleConnect(e: Event) {
@@ -47,63 +63,93 @@
   }
 </script>
 
-<div class="shell">
+{#snippet syncForm()}
+  <form class="stack-xs sync-form" onsubmit={handleConnect}>
+    <p class="muted">
+      GitHub 비공개 저장소에 저장해 두면 휴대폰과 컴퓨터에서 같은 기록을 볼 수 있어요. 토큰은 이
+      브라우저에만 남아요.
+    </p>
+    <label class="stack-xs">
+      <span class="field-label">저장소 이름</span>
+      <input type="text" bind:value={repoInput} placeholder="내아이디/casebook-data" />
+    </label>
+    <label class="stack-xs">
+      <span class="field-label">GitHub 토큰</span>
+      <input type="password" bind:value={tokenInput} placeholder="github_pat_로 시작하는 값" />
+      <span class="muted small">casebook-data 저장소 하나에만 Contents 읽기·쓰기 권한을 준 토큰이면 돼요.</span>
+    </label>
+    <button type="submit" class="primary" disabled={!repoInput.trim() || !tokenInput.trim()}>
+      GitHub에 연결
+    </button>
+  </form>
+{/snippet}
+
+<div class="shell" class:with-quick={!isSetup && !showSettings && activeTab !== 'questions'}>
   <header class="topbar between">
-    <div class="row">
-      <strong class="brand">CASEBOOK</strong>
+    <div class="row brand-row">
+      <strong class="brand">casebook</strong>
       {#if $appStore.message}
-        <span class="muted status-text">{$appStore.message}</span>
+        <span class="muted status-text" aria-live="polite">{$appStore.message}</span>
       {/if}
     </div>
-    <div class="row">
-      {#if $appStore.config}
-        <button type="button" class="small-btn" onclick={() => appStore.refresh()}>새로고침</button>
-      {/if}
-      <button type="button" class="small-btn" onclick={() => (showSettings = !showSettings)}>
-        연결
-      </button>
-    </div>
+    {#if !isSetup}
+      <div class="row">
+        {#if $appStore.config}
+          <button type="button" class="small-btn" onclick={() => appStore.refresh()}>새로고침</button>
+        {/if}
+        <button
+          type="button"
+          class="small-btn"
+          aria-expanded={showSettings}
+          onclick={() => (showSettings = !showSettings)}
+        >
+          {showSettings ? '닫기' : '저장 설정'}
+        </button>
+      </div>
+    {/if}
   </header>
 
   {#if $appStore.status === 'conflict'}
     <div class="conflict-bar between" role="alert">
-      <span>다른 기기에서 바뀜, 새로고침</span>
+      <span>다른 기기에서 바뀐 내용이 있어요. 새로고침하면 최신 내용을 불러와요.</span>
       <button type="button" class="primary" onclick={() => appStore.refresh()}>새로고침</button>
     </div>
   {/if}
 
-  {#if (!$appStore.config && !$appStore.localMode) || showSettings}
-    <form class="card stack setup-card" onsubmit={handleConnect}>
-      <div>
-        <strong>GitHub 비공개 저장소 연결</strong>
-        <p class="muted">
-          토큰은 이 브라우저에만 저장됩니다. 권한은 <code>casebook-data</code> 저장소 하나의
-          Contents 읽기·쓰기만 주세요.
-        </p>
+  {#if isSetup}
+    <section class="card stack welcome">
+      <div class="stack-xs">
+        <h1>안녕하세요 🎀</h1>
+        <p>2주에 기업 분쟁 글 한 편. 매일 30분씩 조금씩 쌓아 가는 노트예요.</p>
       </div>
-      <label class="stack-xs">
-        <span class="muted">저장소 (owner/repo)</span>
-        <input type="text" bind:value={repoInput} placeholder="username/casebook-data" />
-      </label>
-      <label class="stack-xs">
-        <span class="muted">Fine-grained 토큰</span>
-        <input type="password" bind:value={tokenInput} placeholder="github_pat_..." />
-      </label>
-      <div class="between wrap-row">
-        <button type="button" onclick={handleLocalOnly}>토큰 없이 로컬로 시작</button>
-        <button type="submit" class="primary" disabled={!repoInput.trim() || !tokenInput.trim()}>
-          연결하기
-        </button>
-      </div>
+      <button type="button" class="primary big" onclick={handleLocalOnly}>이 기기에서 바로 시작하기</button>
+      <details>
+        <summary>여러 기기에서 같이 쓰고 싶다면</summary>
+        {@render syncForm()}
+      </details>
+    </section>
+  {:else if showSettings}
+    <section class="card stack">
+      <h2>저장 설정</h2>
       {#if $appStore.config}
-        <button type="button" onclick={() => appStore.disconnect()}>연결 해제</button>
+        <p>지금 <strong>{$appStore.config.repo}</strong> 저장소에 저장하고 있어요.</p>
+        <div class="row wrap-row">
+          <button type="button" onclick={() => appStore.disconnect()}>연결 끊기</button>
+        </div>
+        <details>
+          <summary>다른 저장소나 새 토큰으로 바꾸기</summary>
+          {@render syncForm()}
+        </details>
+      {:else}
+        <p>지금은 이 기기에만 저장하고 있어요. 브라우저 기록을 지우면 사라질 수 있어요.</p>
+        {@render syncForm()}
       {/if}
-    </form>
+    </section>
   {:else}
-    <nav class="tabs" aria-label="주요 탭">
-      <a href="#/today" class:active={activeTab === 'today'}>오늘</a>
-      <a href="#/questions" class:active={activeTab === 'questions'}>질문</a>
-      <a href="#/cycles" class:active={activeTab === 'cycles'}>사이클</a>
+    <nav class="tabs" aria-label="화면 이동">
+      <a href="#/today" class:active={activeTab === 'today'} aria-current={activeTab === 'today' ? 'page' : undefined}>오늘</a>
+      <a href="#/questions" class:active={activeTab === 'questions'} aria-current={activeTab === 'questions' ? 'page' : undefined}>질문</a>
+      <a href="#/cycles" class:active={activeTab === 'cycles'} aria-current={activeTab === 'cycles' ? 'page' : undefined}>주제</a>
     </nav>
 
     <main>
@@ -115,6 +161,10 @@
         <CyclesTab data={$appStore.data} {today} />
       {/if}
     </main>
+
+    {#if activeTab !== 'questions'}
+      <QuickQuestion data={$appStore.data} {today} />
+    {/if}
   {/if}
 </div>
 
@@ -122,23 +172,31 @@
   .shell {
     max-width: 680px;
     margin: 0 auto;
-    padding: 12px 14px calc(48px + env(safe-area-inset-bottom));
+    padding: 14px 16px calc(40px + env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
   }
 
-  .wrap-row {
-    flex-wrap: wrap;
+  .shell.with-quick {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
   }
 
   .topbar {
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--line);
+    padding: 2px 0 4px;
+  }
+
+  .brand-row {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 4px 10px;
   }
 
   .brand {
-    font-size: 1.05rem;
+    font-family: var(--font-cute);
+    font-weight: 400;
+    font-size: 1.45rem;
+    color: var(--accent);
   }
 
   .status-text {
@@ -146,51 +204,80 @@
   }
 
   .small-btn {
-    padding: 4px 8px;
-    font-size: 0.8rem;
+    padding: 4px 12px;
+    min-height: 34px;
+    font-size: 0.82rem;
   }
 
   .conflict-bar {
-    padding: 10px 12px;
+    padding: 12px 14px;
     background: var(--surface);
     border: 2px solid var(--accent);
-    border-radius: 8px;
+    border-radius: var(--radius);
+    flex-wrap: wrap;
   }
 
-  .setup-card p {
-    margin: 4px 0 0;
+  .welcome h1 {
+    font-size: 1.7rem;
+  }
+
+  .big {
+    min-height: 50px;
+    font-size: 1.02rem;
+  }
+
+  details summary {
+    cursor: pointer;
+    color: var(--accent-deep);
+    font-size: 0.92rem;
+    padding: 4px 0;
+  }
+
+  .sync-form {
+    margin-top: 10px;
+    gap: 12px;
   }
 
   .stack-xs {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
+  }
+
+  .field-label {
+    font-family: var(--font-cute);
+  }
+
+  .small {
+    font-size: 0.78rem;
+  }
+
+  .wrap-row {
+    flex-wrap: wrap;
   }
 
   .tabs {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    overflow: hidden;
-    background: var(--surface);
+    gap: 4px;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--pink-100);
   }
 
   .tabs a {
     text-align: center;
     text-decoration: none;
+    color: var(--muted);
     padding: 8px 0;
-    font-size: 0.95rem;
-    border-right: 1px solid var(--line);
-  }
-
-  .tabs a:last-child {
-    border-right: none;
+    border-radius: 999px;
+    font-family: var(--font-cute);
+    font-size: 1.02rem;
   }
 
   .tabs a.active {
-    background: var(--ink);
-    color: var(--bg);
-    font-weight: 600;
+    background: var(--surface);
+    color: var(--accent-deep);
+    box-shadow: 0 2px 6px rgba(238, 100, 146, 0.15);
   }
 </style>
