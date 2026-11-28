@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deepnote-v3';
+const CACHE_NAME = 'deepnote-v4';
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -29,7 +29,8 @@ self.addEventListener('fetch', (event) => {
   const isAsset = url.pathname.includes('/assets/');
   if (!isAsset) {
     event.respondWith(
-      fetch(req)
+      // no-store: skip the browser's HTTP cache too (GitHub Pages sends max-age=600).
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           if (res.ok) {
             const copy = res.clone();
