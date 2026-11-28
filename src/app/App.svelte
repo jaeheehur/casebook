@@ -20,6 +20,12 @@
   let repoInput = $state($appStore.config?.repo ?? '');
   let tokenInput = $state('');
   let showSettings = $state(false);
+  const buildLabel = new Date(__BUILD_TIME__).toLocaleString('ko-KR', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
   let isSetup = $derived(!$appStore.config && !$appStore.localMode);
 
   $effect(() => {
@@ -144,6 +150,7 @@
         <p>지금은 이 기기에만 저장하고 있어요. 브라우저 기록을 지우면 사라질 수 있어요.</p>
         {@render syncForm()}
       {/if}
+      <p class="muted small">앱 버전: {buildLabel} 배포</p>
     </section>
   {:else}
     <nav class="tabs" aria-label="화면 이동">
