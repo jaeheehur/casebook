@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deepnote-v2';
+const CACHE_NAME = 'deepnote-v3';
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -24,9 +24,12 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      const fetchPromise = fetch(req)
+  // Pages and the SW-adjacent files: network first, so a new deploy shows on the next open.
+  // Hashed build assets never change, so they can come from the cache first.
+  const isAsset = url.pathname.includes('/assets/');
+  if (!isAsset) {
+    event.respondWith(
+      fetch(req)
         .then((res) => {
           if (res.ok) {
             const copy = res.clone();
@@ -34,8 +37,22 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => cached);
-      return cached || fetchPromise;
-    }),
+        .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html'))),
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(req).then(
+      (cached) =>
+        cached ||
+        fetch(req).then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        }),
+    ),
   );
 });
