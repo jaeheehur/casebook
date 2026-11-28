@@ -1,11 +1,13 @@
 <script lang="ts">
   import type { DeepnoteData } from '../../domain/types';
+  import { addQuestion } from '../../domain/questions';
   import { appStore } from '../../storage/store';
 
   let { data, today }: { data: DeepnoteData; today: string } = $props();
 
   let text = $state('');
   let added = $state(false);
+  let note = $state('');
   let inputEl: HTMLInputElement | undefined = $state();
   let cycleId = $derived(data.cycles.find((c) => c.status === 'active')?.id ?? '');
 
@@ -25,18 +27,14 @@
     e.preventDefault();
     const q = text.trim();
     if (!q) return;
+    let isNew = false;
     appStore.updateData((draft) => {
-      draft.questions.unshift({
-        id: `q_${Date.now()}`,
-        cycleId,
-        text: q,
-        status: 'open',
-        createdAt: today,
-      });
+      isNew = addQuestion(draft, cycleId, q, today);
       return draft;
     });
     text = '';
     added = true;
+    note = isNew ? '질문 목록에 넣었어요 ✓' : '이미 있는 질문이에요';
     setTimeout(() => (added = false), 1800);
   }
 </script>
@@ -48,7 +46,7 @@
     bind:this={inputEl}
     type="text"
     bind:value={text}
-    placeholder={added ? '질문 목록에 넣었어요 ✓' : '궁금한 점 바로 적기'}
+    placeholder={added ? note : '궁금한 점 바로 적기'}
     title="컴퓨터에서는 ? 키를 누르면 바로 여기로 와요"
   />
   <button type="submit" class="primary" disabled={!text.trim()}>적기</button>

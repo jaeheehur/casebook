@@ -95,7 +95,7 @@
     {#if !isSetup}
       <div class="row">
         {#if $appStore.config}
-          <button type="button" class="small-btn" onclick={() => appStore.refresh()}>새로고침</button>
+          <button type="button" class="small-btn" onclick={() => appStore.sync()}>동기화</button>
         {/if}
         <button
           type="button"
@@ -111,8 +111,8 @@
 
   {#if $appStore.status === 'conflict'}
     <div class="conflict-bar between" role="alert">
-      <span>다른 기기에서 바뀐 내용이 있어요. 새로고침하면 최신 내용을 불러와요.</span>
-      <button type="button" class="primary" onclick={() => appStore.refresh()}>새로고침</button>
+      <span>다른 기기에서 먼저 저장한 내용이 있어요. 그 내용을 불러오면 이 기기에서 아직 못 올린 수정은 사라져요.</span>
+      <button type="button" class="primary" onclick={() => appStore.refresh()}>최신 내용 불러오기</button>
     </div>
   {/if}
 

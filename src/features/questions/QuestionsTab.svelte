@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatKoreanDate } from '../../domain/date';
+  import { addQuestion } from '../../domain/questions';
   import type { DeepnoteData, Question } from '../../domain/types';
   import { appStore } from '../../storage/store';
 
@@ -24,22 +25,20 @@
     data.questions.filter((q) => (filterStatus === 'all' ? true : q.status === filterStatus)),
   );
 
-  function addQuestion(e: Event) {
+  let duplicateHint = $state(false);
+
+  function submitQuestion(e: Event) {
     e.preventDefault();
     if (!newQuestion.trim()) return;
-    const text = newQuestion.trim();
+    const text = newQuestion;
     const cycleId = activeCycle?.id ?? '';
+    let added = false;
     appStore.updateData((draft) => {
-      draft.questions.unshift({
-        id: `q_${Date.now()}`,
-        cycleId,
-        text,
-        status: 'open',
-        createdAt: today,
-      });
+      added = addQuestion(draft, cycleId, text, today);
       return draft;
     });
-    newQuestion = '';
+    duplicateHint = !added;
+    if (added) newQuestion = '';
   }
 
   function setStatus(id: string, status: Question['status']) {
@@ -76,15 +75,19 @@
 </script>
 
 <div class="stack">
-  <form class="row" onsubmit={addQuestion}>
+  <form class="row" onsubmit={submitQuestion}>
     <input
       type="text"
       bind:value={newQuestion}
+      oninput={() => (duplicateHint = false)}
       placeholder="궁금한 점을 한 줄로 적어 보세요"
       aria-label="새 질문"
     />
     <button type="submit" class="primary" disabled={!newQuestion.trim()}>적기</button>
   </form>
+  {#if duplicateHint}
+    <p class="muted dup-hint">이미 있는 질문이에요.</p>
+  {/if}
 
   <div class="row filter-row">
     <button
@@ -174,6 +177,11 @@
   .small-btn {
     padding: 3px 12px;
     min-height: 32px;
+    font-size: 0.8rem;
+  }
+
+  .dup-hint {
+    margin-top: -6px;
     font-size: 0.8rem;
   }
 

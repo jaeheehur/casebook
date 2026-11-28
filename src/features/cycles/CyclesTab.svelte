@@ -6,32 +6,21 @@
     DEFENSE_TYPES,
     DEPTH_CHECKLIST,
     MOTIVE_TYPES,
-    RESOURCE_SHORTCUTS,
   } from '../../domain/rules';
-  import type { DeepnoteData, Source } from '../../domain/types';
+  import type { DeepnoteData } from '../../domain/types';
   import { appStore } from '../../storage/store';
+  import SourceList from './SourceList.svelte';
 
   let { data, today }: { data: DeepnoteData; today: string } = $props();
 
   let activeCycle = $derived(data.cycles.find((c) => c.status === 'active') ?? null);
   let checkpoints = $derived(activeCycle ? getCheckpointStatuses(activeCycle, today) : []);
-  let cycleSources = $derived(
-    activeCycle ? data.sources.filter((s) => s.cycleId === activeCycle.id) : [],
-  );
   let sortedCycles = $derived([...data.cycles].sort((a, b) => a.order - b.order));
-
-  // New source form
-  let srcTitle = $state('');
-  let srcUrl = $state('');
-  let srcKind = $state<Source['kind']>('primary');
 
   // New backlog form
   let newTitle = $state('');
   let newIndustry = $state('');
   let newVisibility = $state<'public' | 'private'>('public');
-
-  // Takeaway drafts keyed by source id
-  let takeawayDrafts = $state<Record<string, string>>({});
 
   function toggleCycleCheck(key: string) {
     if (!activeCycle) return;
@@ -95,67 +84,6 @@
       if (!c) return draft;
       if (field === 'publishedUrl' && c.visibility === 'private') return draft;
       c[field] = value.trim() || undefined;
-      return draft;
-    });
-  }
-
-  function addSource(e: Event) {
-    e.preventDefault();
-    if (!activeCycle || !srcTitle.trim()) return;
-    const id = activeCycle.id;
-    appStore.updateData((draft) => {
-      draft.sources.push({
-        id: `s_${Date.now()}`,
-        cycleId: id,
-        title: srcTitle.trim(),
-        url: srcUrl.trim(),
-        kind: srcKind,
-      });
-      return draft;
-    });
-    srcTitle = '';
-    srcUrl = '';
-  }
-
-  function toggleSourceRead(sourceId: string) {
-    appStore.updateData((draft) => {
-      const src = draft.sources.find((s) => s.id === sourceId);
-      if (!src) return draft;
-      if (src.readAt) {
-        src.readAt = undefined;
-      } else {
-        src.readAt = today;
-        if (src.kind === 'primary') {
-          const cycle = draft.cycles.find((c) => c.id === src.cycleId);
-          if (cycle && !cycle.checks['depth.1차자료']) {
-            cycle.checks['depth.1차자료'] = today;
-          }
-        }
-      }
-      return draft;
-    });
-  }
-
-  function saveTakeaway(sourceId: string) {
-    const text = (takeawayDrafts[sourceId] ?? '').trim();
-    appStore.updateData((draft) => {
-      const src = draft.sources.find((s) => s.id === sourceId);
-      if (src) src.takeaway = text || undefined;
-      return draft;
-    });
-  }
-
-  function sendTakeawayToQuestion(src: Source) {
-    const text = (takeawayDrafts[src.id] ?? src.takeaway ?? '').trim();
-    if (!text) return;
-    appStore.updateData((draft) => {
-      draft.questions.unshift({
-        id: `q_${Date.now()}`,
-        cycleId: src.cycleId,
-        text,
-        status: 'open',
-        createdAt: today,
-      });
       return draft;
     });
   }
@@ -335,72 +263,7 @@
       </div>
     </section>
 
-    <section class="card stack">
-      <div class="section-label">자료 찾는 곳</div>
-      <div class="chip-wrap">
-        {#each RESOURCE_SHORTCUTS as sc}
-          <a class="shortcut-link" href={sc.url} target="_blank" rel="noopener noreferrer">
-            {sc.name} <span class="muted">· {sc.desc}</span>
-          </a>
-        {/each}
-      </div>
-
-      <div class="section-label">모은 자료 {cycleSources.length}개</div>
-      {#if cycleSources.length === 0}
-        <p class="muted hint">아직 모은 자료가 없어요. 아래에서 기사나 원문 자료를 추가해 보세요.</p>
-      {/if}
-      <div class="stack-sm">
-        {#each cycleSources as src (src.id)}
-          <div class="source-item">
-            <div class="between">
-              <label class="check-item">
-                <input
-                  type="checkbox"
-                  checked={Boolean(src.readAt)}
-                  onchange={() => toggleSourceRead(src.id)}
-                />
-                <span class="kind-tag">{src.kind === 'primary' ? '원문' : '기사'}</span>
-                {#if src.url}
-                  <a href={src.url} target="_blank" rel="noopener noreferrer">{src.title}</a>
-                {:else}
-                  <span>{src.title}</span>
-                {/if}
-              </label>
-              <span class="muted">{src.readAt ? '읽었어요' : '안 읽음'}</span>
-            </div>
-
-            {#if src.readAt}
-              <div class="row takeaway-row">
-                <input
-                  type="text"
-                  value={takeawayDrafts[src.id] ?? src.takeaway ?? ''}
-                  oninput={(e) => (takeawayDrafts[src.id] = e.currentTarget.value)}
-                  onblur={() => saveTakeaway(src.id)}
-                  placeholder="읽고 기억할 점 한 줄"
-                />
-                <button type="button" class="small-btn" onclick={() => sendTakeawayToQuestion(src)}>
-                  질문에 추가
-                </button>
-              </div>
-            {/if}
-          </div>
-        {/each}
-      </div>
-
-      <form class="stack-xs add-source" onsubmit={addSource}>
-        <div class="row">
-          <select bind:value={srcKind} aria-label="자료 종류" style="width: auto">
-            <option value="primary">원문</option>
-            <option value="press">기사</option>
-          </select>
-          <input type="text" bind:value={srcTitle} placeholder="자료 제목" />
-        </div>
-        <div class="row">
-          <input type="url" bind:value={srcUrl} placeholder="링크 (없어도 돼요)" />
-          <button type="submit" disabled={!srcTitle.trim()}>자료 추가</button>
-        </div>
-      </form>
-    </section>
+    <SourceList {data} {today} cycleId={activeCycle.id} />
   {/if}
 
   <section class="card stack">
@@ -544,36 +407,9 @@
     font-size: 0.95rem;
   }
 
-  .shortcut-link {
-    display: inline-block;
-    padding: 6px 12px;
-    border: 1.5px solid var(--line);
-    border-radius: 999px;
-    background: var(--pink-50);
-    text-decoration: none;
-    font-size: 0.85rem;
-  }
 
-  .source-item {
-    padding: 8px 0;
-    border-bottom: 1.5px dashed var(--line);
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
 
-  .kind-tag {
-    font-size: 0.75rem;
-    padding: 1px 8px;
-    background: var(--pink-100);
-    color: var(--accent-deep);
-    border-radius: 999px;
-    flex-shrink: 0;
-  }
 
-  .takeaway-row input {
-    flex: 1;
-  }
 
   .add-source {
     border-top: 1.5px dashed var(--line);
